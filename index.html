@@ -85,6 +85,28 @@ nav button.on{color:var(--us)}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);font-weight:700;padding:10px 16px;border-radius:999px;opacity:0;transition:.18s;pointer-events:none;z-index:9;white-space:nowrap}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .note{font-size:13px;color:var(--mute);line-height:1.5}
+.gkrow{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.gkrow span{font-size:13px;color:var(--mute);white-space:nowrap}
+.gkrow select{padding:9px 10px}
+.gk{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.gk .nm{flex:1;font-weight:700}
+.gk .btn{padding:7px 12px;font-size:14px}
+.switch{display:flex;align-items:center;justify-content:space-between;width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:10px 14px;margin:2px 0 10px;font:inherit;font-weight:800;font-size:17px;text-align:left;cursor:pointer}
+.switch small{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.switch b{color:var(--us)}
+.tm{cursor:pointer}
+.tm.on{color:var(--us)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
+.modal .box{background:var(--card);border-radius:16px;padding:18px;width:100%;max-width:400px}
+.modal .mt{font-weight:800;font-size:18px;margin-bottom:8px}
+.modal input{margin-top:8px}
+@media print{
+  nav,#toast,.noprint{display:none!important}
+  html,body{background:#fff}
+  body{padding:0}
+  .wrap{max-width:none;padding:0}
+  .report svg{border-radius:0!important}
+}
 </style>
 </head>
 <body>
@@ -99,24 +121,45 @@ nav button.on{color:var(--us)}
 <script>
 'use strict';
 const KEY = 'shotTracker.v1';
-const SEASON = '2026–27';
 const TYPES = ['League', 'Tournament', 'Exhibition', 'Playoff'];
 const KI = { s: 0, a: 1, g: 2 };
 const KNAME = { s: 'Shot', a: 'Attempt', g: 'Goal', fw: 'Faceoff won', fl: 'Faceoff lost' };
 
 // ---------- storage ----------
+// db = { seasons: [{ id, name, teams: [{ id, name, goalies: [], games: [] }] }], active: { season, team } }
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const newTeam = (name = '', goalies = []) => ({ id: 'tm-' + uid(), name, goalies, games: [] });
+function seasonLabel() { // e.g. 2026–27; the season flips in August
+  const d = new Date(), y = d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
+  return `${y}–${String(y + 1).slice(2)}`;
+}
+// Accepts the current format, or the older one-team format ({ games, goalies, team }) and upgrades it.
+function migrate(d) {
+  if (d && Array.isArray(d.seasons) && d.seasons.length) {
+    d.seasons.forEach(s => s.teams.forEach(t => { t.goalies = t.goalies || []; t.games = t.games || []; }));
+    if (!d.active) d.active = { season: d.seasons[0].id, team: d.seasons[0].teams[0].id };
+    return d;
+  }
+  const t = newTeam((d && d.team) || '', (d && d.goalies) || []);
+  t.games = (d && d.games) || [];
+  const s = { id: 'ss-' + uid(), name: (d && d.games && d.games.length) ? '2026–27' : seasonLabel(), teams: [t] };
+  return { seasons: [s], active: { season: s.id, team: t.id } };
+}
 function load() {
-  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.games)) return d; } catch (e) {}
-  return { games: [] };
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && (Array.isArray(d.games) || Array.isArray(d.seasons))) return migrate(d); } catch (e) {}
+  return migrate(null);
 }
 let db = load();
 function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+// Active season and team. Every game, goalie and stat on screen belongs to the active team.
+function S() { return db.seasons.find(s => s.id === db.active.season) || db.seasons[0]; }
+function T() { const s = S(); return s.teams.find(t => t.id === db.active.team) || s.teams[0]; }
+const teamLabel = t => t.name || 'Unnamed team';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const pct = v => v == null ? '—' : (v * 100).toFixed(1) + '%';
 const zeros = () => [0, 0, 0, 0, 0].map(() => [0, 0, 0]);
-const getGame = id => db.games.find(g => g.id === id);
+const getGame = id => T().games.find(g => g.id === id);
 
 // ---------- stats ----------
 // base = imported totals (from the old spreadsheet); events = taps recorded in the app
@@ -145,12 +188,166 @@ function tally(g) {
     svPct: them.sog ? (them.sog - them.g) / them.sog : null,
   };
 }
+// ---------- team name ----------
+const teamName = () => (T().name || '').trim() || 'Us';
+const short = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+
+// ---------- seasons & teams ----------
+function switchTeam(sid, tid) { db.active = { season: sid, team: tid }; save(); ui.season = 'All'; go('games'); toast(teamLabel(T()) + ' · ' + S().name); }
+const findSeason = id => db.seasons.find(s => s.id === id);
+async function addSeason() {
+  const name = await askText('New season', nextSeasonName(), 'Next');
+  if (!name) return;
+  const prev = S(), s = { id: 'ss-' + uid(), name, teams: [] };
+  const copy = prev.teams.length && await dialog({ title: 'Copy your teams?', text: `Start ${name} with the same teams and goalies as ${prev.name}. Games are not copied.`, ok: 'Copy teams', cancel: 'Start empty' });
+  s.teams = copy ? prev.teams.map(t => newTeam(t.name, t.goalies.map(k => ({ ...k })))) : [newTeam()];
+  db.seasons.push(s); save();
+  if (!copy) { const n = await askText('Team name', '', 'Save'); if (n) s.teams[0].name = n; save(); }
+  switchTeam(s.id, s.teams[0].id);
+}
+function nextSeasonName() {
+  const m = /^(\d{4})/.exec(S().name);
+  if (!m) return seasonLabel();
+  const y = +m[1] + 1; return `${y}–${String(y + 1).slice(2)}`;
+}
+async function addTeam(sid) {
+  const name = await askText('Add team', '', 'Add');
+  if (!name) return;
+  const t = newTeam(name); findSeason(sid).teams.push(t); save(); render(); toast(name + ' added');
+}
+async function renameSeason(sid) {
+  const s = findSeason(sid), name = await askText('Rename season', s.name);
+  if (name) { s.name = name; save(); render(); }
+}
+async function renameTeam(sid, tid) {
+  const t = findSeason(sid).teams.find(x => x.id === tid), name = await askText('Team name', t.name);
+  if (name) { t.name = name; save(); render(); }
+}
+async function deleteTeam(sid, tid) {
+  const s = findSeason(sid), t = s.teams.find(x => x.id === tid);
+  if (db.seasons.reduce((n, x) => n + x.teams.length, 0) <= 1) { toast('You need at least one team'); return; }
+  if (!await askOk(`Delete ${teamLabel(t)} (${s.name})?`, `This deletes its ${t.games.length} game${t.games.length === 1 ? '' : 's'} and its goalies. It can't be undone. Make a backup first if you might want them.`)) return;
+  s.teams = s.teams.filter(x => x.id !== tid);
+  if (!s.teams.length) db.seasons = db.seasons.filter(x => x.id !== sid);
+  if (db.active.team === tid) { const fs = db.seasons[0]; db.active = { season: fs.id, team: fs.teams[0].id }; }
+  save(); render(); toast('Team deleted');
+}
+async function deleteSeason(sid) {
+  const s = findSeason(sid);
+  if (db.seasons.length <= 1) { toast('You need at least one season'); return; }
+  const games = s.teams.reduce((n, t) => n + t.games.length, 0);
+  if (!await askOk(`Delete the ${s.name} season?`, `This deletes ${s.teams.length} team${s.teams.length === 1 ? '' : 's'} and ${games} game${games === 1 ? '' : 's'}. It can't be undone.`)) return;
+  db.seasons = db.seasons.filter(x => x.id !== sid);
+  if (db.active.season === sid) { const fs = db.seasons[0]; db.active = { season: fs.id, team: fs.teams[0].id }; }
+  save(); render(); toast('Season deleted');
+}
+function switcher() {
+  return `<button class="switch" onclick="go('teams')"><span><small>${esc(S().name)}</small>${esc(teamLabel(T()))}</span><b>▾</b></button>`;
+}
+function viewTeams() {
+  const seasons = [...db.seasons].sort((a, b) => b.name.localeCompare(a.name));
+  let h = `<div class="wrap"><div class="top"><button class="icon" onclick="go('games')">←</button><div class="title">Seasons & teams</div></div>
+    <div class="note" style="margin-bottom:12px">Tap a team to track its games. Each team keeps its own games, goalies and stats.</div>`;
+  for (const s of seasons) {
+    h += `<div class="card"><div class="gk" style="padding-top:0"><div class="nm" style="font-size:18px">${esc(s.name)}</div>
+      <button class="btn ghost" onclick="renameSeason('${s.id}')">Rename</button>
+      <button class="btn danger" onclick="deleteSeason('${s.id}')">Delete</button></div>`;
+    for (const t of s.teams) {
+      const on = t.id === T().id && s.id === S().id;
+      h += `<div class="gk"><div class="nm tm${on ? ' on' : ''}" onclick="switchTeam('${s.id}','${t.id}')">${on ? '✓ ' : ''}${esc(teamLabel(t))}
+          <div class="meta">${t.games.length} game${t.games.length === 1 ? '' : 's'}${t.goalies.length ? ' · ' + t.goalies.length + ' goalie' + (t.goalies.length === 1 ? '' : 's') : ''}</div></div>
+        <button class="btn ghost" onclick="renameTeam('${s.id}','${t.id}')">Rename</button>
+        <button class="btn danger" onclick="deleteTeam('${s.id}','${t.id}')">Delete</button></div>`;
+    }
+    h += `<div style="height:10px"></div><button class="btn block" onclick="addTeam('${s.id}')">+ Add team to ${esc(s.name)}</button></div>`;
+  }
+  return h + `<button class="btn primary block" onclick="addSeason()">+ New season</button></div>`;
+}
+
+// ---------- goalies ----------
+const goalieName = id => { const k = T().goalies.find(x => x.id === id); return k ? k.name : 'No goalie set'; };
+function goalieOptions(sel, blankLabel) {
+  return `<option value="">${blankLabel}</option>` +
+    T().goalies.map(k => `<option value="${k.id}"${k.id === sel ? ' selected' : ''}>${esc(k.name)}</option>`).join('');
+}
+// Shots on net, goals and slot shots against, split by the goalie who was in net.
+function goalieSplit(g) {
+  const m = {};
+  const get = id => m[id || ''] || (m[id || ''] = { sa: 0, ga: 0, slot: 0 });
+  if (g.base && g.base.them) { const o = get(g.baseGoalie); o.sa += g.base.them.sa; o.ga += g.base.them.ga; o.slot += g.base.them.slot; }
+  for (const e of g.events) {
+    if (e.side !== 'them' || (e.k !== 's' && e.k !== 'g')) continue;
+    const o = get(e.gk); o.sa++; if (e.k === 'g') o.ga++; if (e.z === 5) o.slot++;
+  }
+  return m;
+}
+function goalieRows(games) {
+  const acc = {};
+  for (const g of games) {
+    const split = goalieSplit(g);
+    if (g.goalie && !split[g.goalie]) split[g.goalie] = { sa: 0, ga: 0, slot: 0 }; // started but faced no shots
+    for (const id in split) {
+      const s = acc[id] || (acc[id] = { gp: 0, sa: 0, ga: 0, slot: 0 });
+      s.gp++; s.sa += split[id].sa; s.ga += split[id].ga; s.slot += split[id].slot;
+    }
+  }
+  return Object.entries(acc).map(([id, s]) => ({ id, name: id ? goalieName(id) : 'Not assigned', ...s, sv: s.sa ? (s.sa - s.ga) / s.sa : null }))
+    .sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || b.gp - a.gp);
+}
+// ---------- in-app dialogs (browser prompt/confirm boxes are blocked in some browsers) ----------
+function dialog({ title, text = '', input = null, ok = 'OK', cancel = 'Cancel', danger = false }) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal';
+    wrap.innerHTML = `<div class="box" role="dialog" aria-modal="true">
+      <div class="mt">${esc(title)}</div>${text ? `<div class="note">${esc(text)}</div>` : ''}
+      ${input !== null ? `<input id="dlg-in" value="${esc(input)}" autocomplete="off">` : ''}
+      <div class="row" style="margin-top:16px"><button class="btn" data-r="0">${esc(cancel)}</button>
+      <button class="btn ${danger ? 'danger' : 'primary'}" data-r="1">${esc(ok)}</button></div></div>`;
+    const done = v => { wrap.remove(); resolve(v); };
+    wrap.addEventListener('click', e => {
+      const r = e.target.dataset && e.target.dataset.r;
+      if (e.target === wrap || r === '0') done(input !== null ? null : false);
+      else if (r === '1') done(input !== null ? wrap.querySelector('#dlg-in').value.trim() : true);
+    });
+    document.body.appendChild(wrap);
+    const inp = wrap.querySelector('#dlg-in');
+    if (inp) { inp.focus(); inp.select(); inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(inp.value.trim()); }); }
+  });
+}
+const askText = (title, value = '', ok = 'Save') => dialog({ title, input: value, ok });
+const askOk = (title, text, ok = 'Delete') => dialog({ title, text, ok, danger: true });
+
+async function addGoalie() {
+  const name = await askText('Add goalie', '', 'Add');
+  if (!name) return null;
+  const k = { id: 'gk-' + uid(), name };
+  T().goalies.push(k); save(); return k.id;
+}
+async function addGoalieFromData() { if (await addGoalie()) render(); }
+async function removeGoalie(id) {
+  if (!await askOk(`Remove ${goalieName(id)}?`, 'Their past games will show as "Not assigned".', 'Remove')) return;
+  T().goalies = T().goalies.filter(k => k.id !== id); save(); render();
+}
+async function renameGoalie(id) {
+  const k = T().goalies.find(x => x.id === id);
+  const name = await askText('Rename goalie', k.name);
+  if (name) { k.name = name; save(); render(); }
+}
+async function setGoalie(sel) {
+  const g = getGame(ui.gameId);
+  let id = sel.value;
+  if (id === '__add') { id = await addGoalie(); if (!id) { render(); return; } }
+  g.goalie = id || null; save(); render();
+  toast(id ? 'In net: ' + goalieName(id) : 'No goalie set');
+}
+
 function result(t) {
   if (!t.hasThem) return '';
   return t.us.g > t.them.g ? 'W' : t.us.g < t.them.g ? 'L' : 'T';
 }
 function sortedGames() {
-  return [...db.games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created - a.created));
+  return [...T().games].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created - a.created));
 }
 
 // ---------- ui state ----------
@@ -196,11 +393,13 @@ const ZNUM = { 1: [55, 108], 2: [130, 34], 3: [220, 34], 4: [295, 108], 5: [175,
 const ZCNT = { 1: [55, 154], 2: [130, 56], 3: [220, 56], 4: [295, 154], 5: [175, 142] };
 
 function rinkSVG(zc, opts = {}) {
+  return `<svg class="rink" viewBox="-4 -6 358 228" xmlns="http://www.w3.org/2000/svg">${rinkInner(zc, opts)}</svg>`;
+}
+function rinkInner(zc, opts = {}) {
   const sel = opts.sel, click = opts.click;
-  let s = `<svg class="rink" viewBox="-4 -6 358 228" xmlns="http://www.w3.org/2000/svg">
-    <path d="M0,0 H350 V180 Q350,216 314,216 H36 Q0,216 0,180 Z" fill="#fbf7ee" stroke="#c9d1dc" stroke-width="3"/>`;
+  let s = `<path d="M0,0 H350 V180 Q350,216 314,216 H36 Q0,216 0,180 Z" fill="#fbf7ee" stroke="#c9d1dc" stroke-width="3"/>`;
   for (const n of [1, 2, 3, 4, 5]) {
-    s += `<polygon class="z${sel === n ? ' sel' : ''}" points="${ZP[n]}" fill="${ZFILL[n]}"${click ? ` onclick="pickZone(${n})"` : ''}/>`;
+    s += `<polygon class="z${sel === n ? ' sel' : ''}" points="${ZP[n]}" fill="${ZFILL[n]}" stroke="#ffffff" stroke-width="2"${click ? ` onclick="pickZone(${n})"` : ''}/>`;
   }
   s += `<g fill="none" stroke="#e0714f" stroke-width="2" opacity=".55" pointer-events="none">
       <circle cx="55" cy="98" r="38"/><circle cx="295" cy="98" r="38"/></g>
@@ -211,15 +410,162 @@ function rinkSVG(zc, opts = {}) {
   for (const n of [1, 2, 3, 4, 5]) {
     const [x, y] = ZNUM[n], [cx, cy] = ZCNT[n], c = zc[n - 1];
     s += `<text x="${x}" y="${y}" text-anchor="middle" font-size="30" font-weight="800" fill="${ZINK[n]}" opacity=".85">${n}</text>`;
-    s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-size="13" font-weight="700" fill="#1d2330">${c[0]} · ${c[1]} · ${c[2]}</text>`;
+    s += `<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${opts.big ? 18 : 13}" font-weight="800" fill="#1d2330">${c[0]} · ${c[1]} · ${c[2]}</text>`;
   }
-  return s + '</svg>';
+  return s;
+}
+
+// ---------- game report ----------
+// One SVG used both for the on-screen report and the shareable PNG.
+function reportSVG(g) {
+  const t = tally(g), r = result(t), W = 1080;
+  const FONT = 'Roboto, "Segoe UI", Arial, sans-serif';
+  const txt = (x, y, s, size, o = {}) =>
+    `<text x="${x}" y="${y}" font-size="${size}" font-weight="${o.w || 400}" fill="${o.c || '#1b2029'}" text-anchor="${o.a || 'start'}">${s}</text>`;
+  const RC = { W: '#1f9d55', L: '#d64545', T: '#6b7480' };
+  let y = 0, s = '';
+  // header
+  s += txt(40, 78, 'vs ' + esc(g.opponent), 58, { w: 800 });
+  s += txt(40, 124, esc([g.date || 'No date', g.type].filter(Boolean).join(' · ')), 30, { c: '#6b7480' });
+  s += txt(W - 40, 92, `${t.us.g}–${t.hasThem ? t.them.g : '?'}`, 76, { w: 900, a: 'end' });
+  if (r) s += txt(W - 40, 130, { W: 'WIN', L: 'LOSS', T: 'TIE' }[r], 28, { w: 800, a: 'end', c: RC[r] });
+  s += `<line x1="40" y1="160" x2="${W - 40}" y2="160" stroke="#e3e6ea" stroke-width="2"/>`;
+  // rinks
+  const RW = 490, RH = Math.round(RW * 228 / 358), rx2 = W - 40 - RW;
+  s += `<rect x="40" y="190" width="14" height="34" rx="3" fill="#f5c518"/>` + txt(64, 218, esc(T().name ? short(teamName(), 20) + ' shots' : 'Our shots'), 34, { w: 800 });
+  s += `<rect x="${rx2}" y="190" width="14" height="34" rx="3" fill="#ef5b5b"/>` + txt(rx2 + 24, 218, esc(short(g.opponent, 20) + ' shots'), 34, { w: 800 });
+  s += `<svg x="40" y="240" width="${RW}" height="${RH}" viewBox="-4 -6 358 228">${rinkInner(t.z.us, { big: true })}</svg>`;
+  s += `<svg x="${rx2}" y="240" width="${RW}" height="${RH}" viewBox="-4 -6 358 228">${rinkInner(t.z.them, { big: true })}</svg>`;
+  y = 240 + RH + 44;
+  s += txt(W / 2, y, 'Numbers in each zone: shots · attempts · goals', 24, { a: 'middle', c: '#6b7480' });
+  if (g.base && g.base.them) s += txt(W / 2, y + 32, 'Their shots by zone are not available for totals imported from the spreadsheet.', 22, { a: 'middle', c: '#6b7480' });
+  // stats table
+  y += 90;
+  const cU = 760, cT = 960;
+  s += txt(cU, y, esc(short(teamName(), 13)), 24, { w: 800, a: 'end', c: '#a88400' }) + txt(cT, y, esc(short(g.opponent, 13)), 24, { w: 800, a: 'end', c: '#c43c3c' });
+  const rows = [['Shots', 's'], ['Attempts', 'a'], ['Goals', 'g'], ['Shots on net', 'sog'], ['Shots taken', 'taken'], ['Slot shots (zone 5)', 'slot']];
+  for (const [lab, k] of rows) {
+    y += 54;
+    s += `<line x1="40" y1="${y - 38}" x2="${W - 40}" y2="${y - 38}" stroke="#eef0f3" stroke-width="2"/>`;
+    s += txt(60, y, lab, 30, { w: k === 'g' || k === 'sog' ? 700 : 400 });
+    s += txt(cU, y, t.us[k], 32, { w: 700, a: 'end' });
+    s += txt(cT, y, t.hasThem ? (k === 'a' && g.base && g.base.them && !g.events.some(e => e.side === 'them') ? '—' : t.them[k]) : '—', 32, { w: 700, a: 'end' });
+  }
+  y += 54;
+  s += `<line x1="40" y1="${y - 38}" x2="${W - 40}" y2="${y - 38}" stroke="#eef0f3" stroke-width="2"/>`;
+  s += txt(60, y, 'Shooting % (goals ÷ on net)', 30);
+  s += txt(cU, y, pct(t.us.sog ? t.us.g / t.us.sog : null), 32, { w: 700, a: 'end' });
+  s += txt(cT, y, t.hasThem ? pct(t.them.sog ? t.them.g / t.them.sog : null) : '—', 32, { w: 700, a: 'end' });
+  // by period (from taps recorded in the app; imported totals have no periods)
+  const shotEv = g.events.filter(e => e.k === 's' || e.k === 'g');
+  if (shotEv.length || g.base) {
+    y += 90;
+    s += txt(40, y, 'By period', 36, { w: 800 });
+    if (!shotEv.length) {
+      y += 46;
+      s += txt(60, y, 'Not available: periods were not recorded for games imported from the spreadsheet.', 24, { c: '#6b7480' });
+    } else {
+      const P = {}, blank = () => ({ us: { sog: 0, g: 0 }, them: { sog: 0, g: 0 } });
+      for (const e of shotEv) { const p = P[e.p || 1] || (P[e.p || 1] = blank()); p[e.side].sog++; if (e.k === 'g') p[e.side].g++; }
+      // Scoreboard layout: teams down the side, periods across, Final at the end.
+      const hasOT = !!P[4];
+      const cols = [560, 680, 800, 920, 1030]; // P1 P2 P3 OT Final (right edges)
+      const val = (n, side, k) => n === 4 && !hasOT ? '–' : (P[n] ? P[n][side][k] : 0);
+      const fin = (side, k) => [1, 2, 3, 4].reduce((t, n) => t + (P[n] ? P[n][side][k] : 0), 0);
+      const opp = short(g.opponent, 18), us = short(teamName(), 18);
+      y += 52;
+      ['P1', 'P2', 'P3', 'OT', 'Final'].forEach((h, i) => { s += txt(cols[i], y, h, 24, { w: 700, a: 'end', c: '#6b7480' }); });
+      s += txt(60, y, 'Team', 24, { w: 700, c: '#6b7480' });
+      const rowsP = [
+        [esc(us), 'us', 'g', true, '#a88400'], [esc(us) + ' shots', 'us', 'sog', false],
+        [esc(opp), 'them', 'g', true, '#c43c3c'], [esc(opp) + ' shots', 'them', 'sog', false],
+      ];
+      rowsP.forEach(([label, side, k, isGoals, col], i) => {
+        y += 52;
+        s += `<line x1="40" y1="${y - 38}" x2="${W - 40}" y2="${y - 38}" stroke="${i === 2 ? '#d5d9de' : '#eef0f3'}" stroke-width="2"/>`;
+        if (isGoals) s += `<rect x="40" y="${y - 30}" width="8" height="38" rx="2" fill="${col}"/>`;
+        s += txt(60, y, label, 30, { w: isGoals ? 800 : 400, c: isGoals ? '#1b2029' : '#4a525e' });
+        [1, 2, 3, 4].forEach((n, j) => { s += txt(cols[j], y, val(n, side, k), 32, { w: isGoals ? 800 : 400, a: 'end', c: isGoals ? '#1b2029' : '#4a525e' }); });
+        s += txt(cols[4], y, fin(side, k), 34, { w: 900, a: 'end' });
+      });
+      y += 40;
+      s += txt(60, y, 'Rows show goals; "shots" rows show shots on net (shots + goals).' + (g.base ? ' Imported spreadsheet totals are not included.' : ''), 22, { c: '#6b7480' });
+    }
+  }
+  // faceoffs
+  y += 90;
+  s += txt(40, y, 'Faceoffs', 36, { w: 800 });
+  if (t.fw + t.fl) {
+    s += txt(W - 40, y, pct(t.foPct) + ' won', 36, { w: 800, a: 'end' });
+    const bw = W - 80, ww = Math.round(bw * t.fw / (t.fw + t.fl));
+    y += 22;
+    s += `<rect x="40" y="${y}" width="${bw}" height="48" rx="10" fill="#ef5b5b"/>`;
+    if (ww) s += `<rect x="40" y="${y}" width="${ww}" height="48" rx="10" fill="#f5c518"/>${ww < bw ? `<rect x="${40 + ww - 10}" y="${y}" width="10" height="48" fill="#f5c518"/>` : ''}`;
+    s += txt(60, y + 34, `Won ${t.fw}`, 26, { w: 800 }) + txt(W - 60, y + 34, `Lost ${t.fl}`, 26, { w: 800, a: 'end', c: '#fff' });
+    y += 48;
+  } else {
+    s += txt(W - 40, y, 'Not recorded', 30, { a: 'end', c: '#6b7480' });
+  }
+  // goalies
+  const split = Object.entries(goalieSplit(g));
+  if (split.length && (T().goalies.length || split.some(([id]) => id))) {
+    y += 84;
+    s += txt(40, y, 'Our goalie', 36, { w: 800 });
+    for (const [id, v] of split) {
+      y += 50;
+      s += txt(60, y, esc(id ? goalieName(id) : 'Not assigned'), 30, { w: 700 });
+      s += txt(W - 40, y, `${v.sa} shots · ${v.ga} GA · ${pct(v.sa ? (v.sa - v.ga) / v.sa : null)}`, 30, { a: 'end' });
+    }
+  }
+  y += 70;
+  s += txt(W / 2, y, 'Shot Tracker', 22, { a: 'middle', c: '#9aa2ad' });
+  const H = y + 36;
+  return { w: W, h: H, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family='${FONT}'>
+    <rect width="${W}" height="${H}" fill="#ffffff"/>${s}</svg>` };
+}
+
+function viewReport() {
+  const g = getGame(ui.gameId);
+  if (!g) { ui.view = 'games'; return viewGames(); }
+  const rep = reportSVG(g);
+  return `<div class="wrap">
+    <div class="top noprint"><button class="icon" onclick="go('live','${g.id}')">←</button>
+      <div class="title">Game report</div></div>
+    <div class="report">${rep.svg.replace('<svg ', '<svg style="width:100%;height:auto;display:block;border-radius:12px" ')}</div>
+    <div class="row noprint" style="margin-top:12px">
+      <button class="btn primary" onclick="shareReport()">Share image</button>
+      <button class="btn" onclick="window.print()">Print / PDF</button>
+    </div>
+  </div>`;
+}
+async function reportBlob(g) {
+  const rep = reportSVG(g), scale = 1;
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(rep.svg);
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = rep.w * scale; c.height = rep.h * scale;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/png'));
+}
+async function shareReport() {
+  const g = getGame(ui.gameId);
+  const name = `game-report-${(g.date || 'undated')}-${g.opponent.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`;
+  try {
+    const blob = await reportBlob(g);
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Game report vs ' + g.opponent }); } catch (e) {}
+    } else {
+      downloadBlob(name, blob); toast('Report image saved');
+    }
+  } catch (e) { toast("Couldn't make the image"); }
 }
 
 // ---------- views ----------
 function viewGames() {
   const gs = sortedGames();
-  let h = `<div class="wrap"><h1>Games<small>${SEASON}</small></h1>
+  let h = `<div class="wrap">${switcher()}<h1>Games</h1>
     <button class="btn primary block" onclick="go('edit', null)">+ New game</button><div style="height:12px"></div>`;
   if (!gs.length) h += `<div class="empty">No games yet.<br>Start a new game, or load this season's games from the <b>Data</b> tab.</div>`;
   for (const g of gs) {
@@ -242,6 +588,10 @@ function viewEdit() {
     <label for="f-opp">Opponent</label><input id="f-opp" value="${esc(g ? g.opponent : '')}" placeholder="e.g. Olds" autocomplete="off">
     <label for="f-date">Date</label><input id="f-date" type="date" value="${esc(g ? g.date : today())}">
     <label for="f-type">Game type</label><select id="f-type">${opts}</select>
+    <label for="f-gk">Starting goalie</label>
+    <select id="f-gk" onchange="formGoalie(this)">${goalieOptions(g ? g.goalie : (T().goalies.length === 1 ? T().goalies[0].id : ''), '—')}<option value="__add">+ Add goalie…</option></select>
+    ${g && g.base ? `<label for="f-bgk">Goalie for the totals imported from the spreadsheet</label>
+    <select id="f-bgk" onchange="formGoalie(this)">${goalieOptions(g.baseGoalie, 'Not assigned')}<option value="__add">+ Add goalie…</option></select>` : ''}
     <div style="height:18px"></div>
     <button class="btn primary block" onclick="saveGame()">${g ? 'Save' : 'Start tracking'}</button>
     ${g ? `<div style="height:28px"></div><button class="btn danger block" onclick="delGame()">Delete this game</button>` : ''}
@@ -260,13 +610,16 @@ function viewLive() {
   return `<div class="wrap">
     <div class="top"><button class="icon" onclick="go('games')">←</button>
       <div class="title">vs ${esc(g.opponent)}</div>
-      <button class="icon" onclick="go('edit','${g.id}')">✎</button></div>
+      <button class="icon" onclick="go('report','${g.id}')" aria-label="Game report">📄</button>
+      <button class="icon" onclick="go('edit','${g.id}')" aria-label="Edit game">✎</button></div>
     <div class="chips">${periods}</div>
     <div class="score">
-      <div><div class="lab">Us</div><div class="n" style="color:var(--us)">${t.us.g}</div><div class="sub">On net ${t.us.sog}</div></div>
+      <div><div class="lab">${esc(short(teamName(), 14))}</div><div class="n" style="color:var(--us)">${t.us.g}</div><div class="sub">On net ${t.us.sog}</div></div>
       <div class="mid">${g.date ? esc(g.date) : ''}<br>${t.fw + t.fl ? 'FO ' + t.fw + '–' + t.fl : ''}</div>
-      <div class="r"><div class="lab">Them</div><div class="n" style="color:var(--them)">${t.them.g}</div><div class="sub">On net ${t.them.sog}</div></div>
+      <div class="r"><div class="lab">${esc(short(g.opponent, 14))}</div><div class="n" style="color:var(--them)">${t.them.g}</div><div class="sub">On net ${t.them.sog}</div></div>
     </div>
+    <div class="gkrow"><span>Our goalie in net</span>
+      <select onchange="setGoalie(this)" aria-label="Our goalie in net">${goalieOptions(g.goalie, 'Not set')}<option value="__add">+ Add goalie…</option></select></div>
     <div class="seg">
       <button class="us${side === 'us' ? ' on' : ''}" onclick="setSide('us')">Our shots</button>
       <button class="them${side === 'them' ? ' on' : ''}" onclick="setSide('them')">Their shots</button>
@@ -290,64 +643,87 @@ function viewLive() {
     <div class="card"><table>
       <tr><th>Zone</th><th>Shots</th><th>Att.</th><th>Goals</th></tr>${zrows}
       <tr class="tot"><td>Total</td><td>${cur.s}</td><td>${cur.a}</td><td>${cur.g}</td></tr></table>
-      <div class="note" style="margin-top:8px">On net ${cur.sog} · Taken ${cur.taken} · Slot ${cur.slot}${side === 'them' && t.svPct != null ? ' · Save % ' + pct(t.svPct) : ''}${g.base ? '<br>Includes totals imported from the spreadsheet.' : ''}</div>
+      <div class="note" style="margin-top:8px">On net ${cur.sog} · Taken ${cur.taken} · Slot ${cur.slot}${side === 'them' && t.svPct != null ? ' · Save % ' + pct(t.svPct) : ''}${side === 'them' ? Object.entries(goalieSplit(g)).map(([id, s]) =>
+        `<br>${esc(id ? goalieName(id) : 'Not assigned')}: ${s.sa} shot${s.sa === 1 ? '' : 's'}, ${s.ga} goal${s.ga === 1 ? '' : 's'}${s.sa ? ', ' + pct((s.sa - s.ga) / s.sa) : ''}`).join('') : ''}${g.base ? '<br>Includes totals imported from the spreadsheet.' : ''}</div>
     </div>
     ${recent ? `<h2>Recent</h2><div class="log">${recent}</div>` : ''}
+    <div style="height:16px"></div>
+    <button class="btn block" onclick="go('report','${g.id}')">📄 Game report</button>
   </div>`;
 }
 const periodName = p => p === 4 ? 'OT' : 'P' + (p || 1);
 
 function viewSeason() {
-  const present = TYPES.filter(t => db.games.some(g => g.type === t));
+  const present = TYPES.filter(t => T().games.some(g => g.type === t));
   const chips = ['All', ...present].map(t => `<button class="chip${ui.season === t ? ' on' : ''}" onclick="ui.season='${t}';render()">${t}</button>`).join('');
   const gs = sortedGames().filter(g => ui.season === 'All' || g.type === ui.season);
-  let h = `<div class="wrap"><h1>Season<small>${SEASON}</small></h1>`;
+  let h = `<div class="wrap">${switcher()}<h1>Season</h1>`;
   if (present.length) h += `<div class="chips" style="margin-bottom:12px">${chips}</div>`;
   if (!gs.length) return h + `<div class="empty">No games to show yet.</div></div>`;
 
-  const T = { us: { s: 0, a: 0, g: 0, sog: 0, slot: 0, taken: 0 }, them: { sog: 0, slot: 0, g: 0 }, fw: 0, fl: 0, gpThem: 0, w: 0, l: 0, ti: 0, z: zeros() };
+  const Tot = { us: { s: 0, a: 0, g: 0, sog: 0, slot: 0, taken: 0 }, them: { sog: 0, slot: 0, g: 0 }, fw: 0, fl: 0, gpThem: 0, w: 0, l: 0, ti: 0, z: zeros() };
   let rows = '';
   for (const g of gs) {
     const t = tally(g), r = result(t);
-    for (const k in T.us) T.us[k] += t.us[k];
-    if (t.hasThem) { T.gpThem++; T.them.sog += t.them.sog; T.them.slot += t.them.slot; T.them.g += t.them.g; }
-    T.fw += t.fw; T.fl += t.fl;
-    if (r === 'W') T.w++; else if (r === 'L') T.l++; else if (r === 'T') T.ti++;
-    t.z.us.forEach((row, i) => row.forEach((v, j) => T.z[i][j] += v));
+    for (const k in Tot.us) Tot.us[k] += t.us[k];
+    if (t.hasThem) { Tot.gpThem++; Tot.them.sog += t.them.sog; Tot.them.slot += t.them.slot; Tot.them.g += t.them.g; }
+    Tot.fw += t.fw; Tot.fl += t.fl;
+    if (r === 'W') Tot.w++; else if (r === 'L') Tot.l++; else if (r === 'T') Tot.ti++;
+    t.z.us.forEach((row, i) => row.forEach((v, j) => Tot.z[i][j] += v));
     rows += `<tr onclick="go('live','${g.id}')"><td>${esc(g.opponent)}</td><td>${t.us.s}</td><td>${t.us.slot}</td><td>${t.us.g}</td><td>${t.us.sog}</td>
       <td>${t.hasThem ? t.them.sog : '—'}</td><td>${t.hasThem ? t.them.slot : '—'}</td><td>${t.hasThem ? t.them.g : '—'}</td>
       <td>${pct(t.svPct)}</td><td>${pct(t.foPct)}</td></tr>`;
   }
-  const sv = T.them.sog ? (T.them.sog - T.them.g) / T.them.sog : null;
-  const fo = T.fw + T.fl ? T.fw / (T.fw + T.fl) : null;
-  const gaa = T.gpThem ? (T.them.g / T.gpThem).toFixed(2) : '—';
+  const sv = Tot.them.sog ? (Tot.them.sog - Tot.them.g) / Tot.them.sog : null;
+  const fo = Tot.fw + Tot.fl ? Tot.fw / (Tot.fw + Tot.fl) : null;
+  const gaa = Tot.gpThem ? (Tot.them.g / Tot.gpThem).toFixed(2) : '—';
   h += `<div class="tiles">
     <div class="tile"><div class="v">${gs.length}</div><div class="k">Games</div></div>
-    <div class="tile"><div class="v">${T.w}-${T.l}-${T.ti}</div><div class="k">W-L-T</div></div>
-    <div class="tile"><div class="v">${T.us.g}–${T.them.g}</div><div class="k">Goals for–against</div></div>
-    <div class="tile"><div class="v">${(T.us.sog / gs.length).toFixed(1)}</div><div class="k">Our shots on net / game</div></div>
+    <div class="tile"><div class="v">${Tot.w}-${Tot.l}-${Tot.ti}</div><div class="k">W-L-T</div></div>
+    <div class="tile"><div class="v">${Tot.us.g}–${Tot.them.g}</div><div class="k">Goals for–against</div></div>
+    <div class="tile"><div class="v">${(Tot.us.sog / gs.length).toFixed(1)}</div><div class="k">Our shots on net / game</div></div>
     <div class="tile"><div class="v">${pct(sv)}</div><div class="k">Save % · GAA ${gaa}</div></div>
     <div class="tile"><div class="v">${pct(fo)}</div><div class="k">Faceoffs won</div></div></div>
     <h2>Game by game</h2>
     <div class="card scroll"><table>
       <tr><th>Opponent</th><th>Shots</th><th>Slot</th><th>G</th><th>On net</th><th>Against</th><th>Slot A</th><th>GA</th><th>Sv %</th><th>FO %</th></tr>
       ${rows}
-      <tr class="tot"><td>Total</td><td>${T.us.s}</td><td>${T.us.slot}</td><td>${T.us.g}</td><td>${T.us.sog}</td><td>${T.them.sog}</td><td>${T.them.slot}</td><td>${T.them.g}</td><td>${pct(sv)}</td><td>${pct(fo)}</td></tr>
+      <tr class="tot"><td>Total</td><td>${Tot.us.s}</td><td>${Tot.us.slot}</td><td>${Tot.us.g}</td><td>${Tot.us.sog}</td><td>${Tot.them.sog}</td><td>${Tot.them.slot}</td><td>${Tot.them.g}</td><td>${pct(sv)}</td><td>${pct(fo)}</td></tr>
     </table></div>
+    <h2>Goalies</h2>
+    ${(() => {
+      const gr = goalieRows(gs);
+      if (!T().goalies.length && !gr.some(r => r.id)) return `<div class="card note">Add your goalies on the <b>Data</b> tab, or pick one with "Our goalie in net" during a game.</div>`;
+      return `<div class="card scroll"><table>
+        <tr><th>Goalie</th><th>GP</th><th>Shots</th><th>Slot</th><th>GA</th><th>Sv %</th><th>GAA</th></tr>
+        ${gr.map(r => `<tr><td>${esc(r.name)}</td><td>${r.gp}</td><td>${r.sa}</td><td>${r.slot}</td><td>${r.ga}</td><td>${pct(r.sv)}</td><td>${r.gp ? (r.ga / r.gp).toFixed(2) : '—'}</td></tr>`).join('')}
+      </table><div class="note" style="margin-top:8px">GP counts every game a goalie started or faced a shot in, so GAA for a goalie who played part of a game is per game, not per 60 minutes.</div></div>`;
+    })()}
     <h2>Where our shots come from</h2>
-    ${rinkSVG(T.z)}
+    ${rinkSVG(Tot.z)}
     <div class="card" style="margin-top:10px"><table>
       <tr><th>Zone</th><th>Shots</th><th>Att.</th><th>Goals</th><th>Shooting %</th></tr>
-      ${T.z.map((r, i) => `<tr><td>Zone ${i + 1}</td><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${pct(r[0] + r[2] ? r[2] / (r[0] + r[2]) : null)}</td></tr>`).join('')}
+      ${Tot.z.map((r, i) => `<tr><td>Zone ${i + 1}</td><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${pct(r[0] + r[2] ? r[2] / (r[0] + r[2]) : null)}</td></tr>`).join('')}
     </table><div class="note" style="margin-top:8px">Shooting % = goals ÷ shots on net. On net = shots + goals.</div></div>
   </div>`;
   return h;
 }
 
 function viewData() {
-  const seeded = db.games.some(g => String(g.id).startsWith('seed-'));
+  const seeded = T().games.some(g => String(g.id).startsWith('seed-'));
   return `<div class="wrap"><h1>Data</h1>
     <div class="card note">Your games are saved only on this phone, in this app. Back up now and then, and before you clear your browser data.</div>
+    ${switcher()}
+    <div class="note" style="margin:-4px 0 4px">Goalies, exports and "Delete all games" below are for this team only. The backup covers every season and team.</div>
+    <h2>Goalies</h2>
+    <div class="card">
+      ${T().goalies.length ? T().goalies.map(k => `<div class="gk"><div class="nm">${esc(k.name)}</div>
+        <button class="btn ghost" onclick="renameGoalie('${k.id}')">Rename</button>
+        <button class="btn danger" onclick="removeGoalie('${k.id}')">Remove</button></div>`).join('') : '<div class="note">No goalies yet.</div>'}
+      <div style="height:10px"></div>
+      <button class="btn block" onclick="addGoalieFromData()">+ Add goalie</button>
+      <div class="note" style="margin-top:8px">A jersey number or first name is enough. Names stay on this phone and in your backups and exports.</div>
+    </div>
     <h2>Export</h2>
     <button class="btn block" onclick="exportSummary()">Season summary (CSV, opens in Excel)</button><div style="height:8px"></div>
     <button class="btn block" onclick="exportLog()">Shot-by-shot log (CSV)</button><div style="height:8px"></div>
@@ -356,10 +732,10 @@ function viewData() {
     <button class="btn block" onclick="document.getElementById('restore').click()">Restore from backup…</button>
     <input type="file" id="restore" accept=".json,application/json" style="display:none" onchange="restore(this)">
     <div style="height:8px"></div>
-    <button class="btn block" ${seeded ? 'disabled' : ''} onclick="loadSeason()">${seeded ? 'Season games already loaded' : `Load ${SEASON} games from the spreadsheet (14)`}</button>
-    <div class="note" style="margin-top:6px">Brings in the zone counts and goalie numbers from your Google Sheet, plus faceoffs for the four December games.</div>
+    <button class="btn block" ${seeded ? 'disabled' : ''} onclick="loadSeason()">${seeded ? 'Spreadsheet games already loaded' : 'Load the 14 games from the 2026–27 spreadsheet'}</button>
+    <div class="note" style="margin-top:6px">Adds them to ${esc(teamLabel(T()))}: zone counts and goalie numbers from your Google Sheet, plus faceoffs for the four December games.</div>
     <h2>Danger zone</h2>
-    <button class="btn danger block" onclick="wipe()">Delete all games</button>
+    <button class="btn danger block" onclick="wipe()">Delete all games for ${esc(teamLabel(T()))}</button>
     <div style="height:24px"></div>
     <div class="note">To install: open this page in Chrome on your phone, tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>. It works without a signal once installed.</div>
   </div>`;
@@ -368,8 +744,8 @@ function viewData() {
 function render() {
   const v = ui.view;
   document.getElementById('app').innerHTML =
-    v === 'live' ? viewLive() : v === 'edit' ? viewEdit() : v === 'season' ? viewSeason() : v === 'data' ? viewData() : viewGames();
-  const tab = (v === 'live' || v === 'edit') ? 'games' : v;
+    v === 'live' ? viewLive() : v === 'edit' ? viewEdit() : v === 'report' ? viewReport() : v === 'teams' ? viewTeams() : v === 'season' ? viewSeason() : v === 'data' ? viewData() : viewGames();
+  const tab = (v === 'live' || v === 'edit' || v === 'report' || v === 'teams') ? 'games' : v;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
   wantWake(ui.view === 'live');
 }
@@ -379,15 +755,27 @@ function saveGame() {
   const opp = document.getElementById('f-opp').value.trim();
   if (!opp) { toast('Enter the opponent'); return; }
   const date = document.getElementById('f-date').value, type = document.getElementById('f-type').value;
+  const goalie = document.getElementById('f-gk').value || null;
+  const bgk = document.getElementById('f-bgk');
   let g = ui.gameId ? getGame(ui.gameId) : null;
-  if (g) Object.assign(g, { opponent: opp, date, type });
-  else { g = { id: uid(), opponent: opp, date, type, created: Date.now(), p: 1, events: [] }; db.games.push(g); }
+  if (g) Object.assign(g, { opponent: opp, date, type, goalie });
+  else { g = { id: uid(), opponent: opp, date, type, goalie, created: Date.now(), p: 1, events: [] }; T().games.push(g); }
+  if (bgk) g.baseGoalie = bgk.value || null;
   save(); go('live', g.id);
 }
-function delGame() {
+// "+ Add goalie…" inside the game form: add, then select the new goalie without losing what was typed.
+async function formGoalie(sel) {
+  if (sel.value !== '__add') return;
+  const id = await addGoalie();
+  document.querySelectorAll('#f-gk, #f-bgk').forEach(s => {
+    const keep = s === sel ? id : s.value;
+    s.innerHTML = goalieOptions(keep, s.id === 'f-bgk' ? 'Not assigned' : '—') + '<option value="__add">+ Add goalie…</option>';
+  });
+}
+async function delGame() {
   const g = getGame(ui.gameId);
-  if (!g || !confirm(`Delete the game vs ${g.opponent}? This can't be undone.`)) return;
-  db.games = db.games.filter(x => x.id !== g.id); save(); go('games', null); toast('Game deleted');
+  if (!g || !await askOk(`Delete the game vs ${g.opponent}?`, "This can't be undone.")) return;
+  T().games = T().games.filter(x => x.id !== g.id); save(); go('games', null); toast('Game deleted');
 }
 function setP(n) { const g = getGame(ui.gameId); g.p = n; save(); render(); }
 function setSide(s) { ui.side = s; ui.zone = null; render(); }
@@ -397,7 +785,7 @@ function rec(k) {
   const isShot = k in KI;
   if (isShot && !ui.zone) { toast('Tap a zone first'); return; }
   const e = { id: uid(), t: Date.now(), p: g.p || 1, k };
-  if (isShot) { e.side = ui.side; e.z = ui.zone; }
+  if (isShot) { e.side = ui.side; e.z = ui.zone; if (ui.side === 'them') e.gk = g.goalie || null; }
   g.events.push(e); save(); buzz();
   toast(isShot ? `${ui.side === 'us' ? 'Us' : 'Them'}: ${KNAME[k]}, zone ${ui.zone}` : KNAME[k]);
   ui.zone = null; render();
@@ -409,8 +797,9 @@ function undo() {
 }
 
 // ---------- import / export ----------
-function download(name, text, type) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+function download(name, text, type) { downloadBlob(name, new Blob([text], { type })); }
+function downloadBlob(name, blob) {
+  const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
@@ -421,40 +810,48 @@ const csv = rows => '﻿' + rows.map(r => r.map(v => {
 const fmtPct = v => v == null ? '' : (v * 100).toFixed(1);
 function exportSummary() {
   const head = ['Date', 'Opponent', 'Type', 'Shots', 'Attempts', 'Goals', 'Shots on Net', 'Shots Taken', 'Slot Shots',
-    'Shots Against', 'Slot Shots Against', 'Goals Against', 'Save %', 'FO Won', 'FO Lost', 'FO %'];
+    'Shots Against', 'Slot Shots Against', 'Goals Against', 'Save %', 'Goalie(s)', 'FO Won', 'FO Lost', 'FO %'];
   for (let i = 1; i <= 5; i++) head.push(`Z${i} Shots`, `Z${i} Attempts`, `Z${i} Goals`);
   const rows = [head];
   for (const g of sortedGames().reverse()) {
     const t = tally(g);
     const r = [g.date, g.opponent, g.type, t.us.s, t.us.a, t.us.g, t.us.sog, t.us.taken, t.us.slot,
-      t.hasThem ? t.them.sog : '', t.hasThem ? t.them.slot : '', t.hasThem ? t.them.g : '', fmtPct(t.svPct), t.fw, t.fl, fmtPct(t.foPct)];
+      t.hasThem ? t.them.sog : '', t.hasThem ? t.them.slot : '', t.hasThem ? t.them.g : '', fmtPct(t.svPct),
+      Object.keys(goalieSplit(g)).concat(g.goalie || []).filter((v, i, a) => v && a.indexOf(v) === i).map(goalieName).join(' / '),
+      t.fw, t.fl, fmtPct(t.foPct)];
     t.z.us.forEach(z => r.push(...z));
     rows.push(r);
   }
-  download(`shot-tracker-summary-${today()}.csv`, csv(rows), 'text/csv');
+  download(`${fileTag()}-summary-${today()}.csv`, csv(rows), 'text/csv');
 }
+const slug = s => String(s).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+const fileTag = () => slug(`${teamLabel(T())} ${S().name}`) || 'shot-tracker';
 function exportLog() {
-  const rows = [['Date', 'Opponent', 'Time', 'Period', 'Team', 'Event', 'Zone']];
+  const rows = [['Date', 'Opponent', 'Time', 'Period', 'Team', 'Event', 'Zone', 'Our goalie']];
   for (const g of sortedGames().reverse())
     for (const e of g.events)
-      rows.push([g.date, g.opponent, new Date(e.t).toLocaleTimeString(), periodName(e.p), e.side ? (e.side === 'us' ? 'Us' : 'Them') : '', KNAME[e.k], e.z || '']);
-  download(`shot-tracker-log-${today()}.csv`, csv(rows), 'text/csv');
+      rows.push([g.date, g.opponent, new Date(e.t).toLocaleTimeString(), periodName(e.p), e.side ? (e.side === 'us' ? teamName() : g.opponent) : '', KNAME[e.k], e.z || '',
+        e.side === 'them' && e.gk ? goalieName(e.gk) : '']);
+  download(`${fileTag()}-log-${today()}.csv`, csv(rows), 'text/csv');
 }
 function exportBackup() { download(`shot-tracker-backup-${today()}.json`, JSON.stringify(db, null, 1), 'application/json'); }
 function restore(input) {
   const f = input.files[0]; if (!f) return;
-  f.text().then(txt => {
-    const d = JSON.parse(txt);
-    if (!d || !Array.isArray(d.games)) throw new Error('bad');
-    if (!confirm(`Replace the games on this phone with the ${d.games.length} games in this backup?`)) return;
+  f.text().then(async txt => {
+    const raw = JSON.parse(txt);
+    if (!raw || !(Array.isArray(raw.games) || Array.isArray(raw.seasons))) throw new Error('bad');
+    const d = migrate(raw);
+    const teams = d.seasons.reduce((n, s) => n + s.teams.length, 0), games = d.seasons.reduce((n, s) => n + s.teams.reduce((m, t) => m + t.games.length, 0), 0);
+    if (!await askOk('Restore this backup?', `Everything on this phone will be replaced with the backup: ${d.seasons.length} season${d.seasons.length === 1 ? '' : 's'}, ${teams} team${teams === 1 ? '' : 's'}, ${games} game${games === 1 ? '' : 's'}.`, 'Restore')) return;
     db = d; save(); go('games'); toast('Backup restored');
   }).catch(() => toast("That file isn't a Shot Tracker backup"));
   input.value = '';
 }
-function wipe() {
-  if (!confirm('Delete ALL games on this phone? Make a backup first if you might want them.')) return;
-  if (!confirm('Are you sure? This cannot be undone.')) return;
-  db = { games: [] }; save(); go('games'); toast('All games deleted');
+async function wipe() {
+  const name = teamLabel(T());
+  if (!await askOk(`Delete all games for ${name}?`, 'Other teams and seasons are not affected. Make a backup first if you might want them.')) return;
+  if (!await askOk('Are you sure?', 'This cannot be undone.', 'Delete games')) return;
+  T().games = []; save(); go('games'); toast('All games deleted for ' + name);
 }
 
 // Season so far, from the Google Sheet (Totals tab + game tabs + Sheet6 faceoffs)
@@ -476,9 +873,9 @@ const SEED = [
   ['Spruce Grove', '2026-12-06', [[4,6,2],[3,5,0],[2,1,0],[9,5,2],[14,0,3]], [32,20,5], [55,23]],
 ];
 function loadSeason() {
-  if (db.games.some(g => String(g.id).startsWith('seed-'))) return;
+  if (T().games.some(g => String(g.id).startsWith('seed-'))) return;
   const base = Date.now() - 1e6;
-  SEED.forEach(([opp, date, us, th, fo], i) => db.games.push({
+  SEED.forEach(([opp, date, us, th, fo], i) => T().games.push({
     id: 'seed-' + (i + 1), opponent: opp, date, type: '', created: base + i, p: 1, events: [],
     base: { us, them: { sa: th[0], slot: th[1], ga: th[2] }, fo: fo ? { w: fo[0], l: fo[1] } : null },
   }));
