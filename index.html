@@ -100,6 +100,58 @@ nav button.on{color:var(--us)}
 .modal .box{background:var(--card);border-radius:16px;padding:18px;width:100%;max-width:400px}
 .modal .mt{font-weight:800;font-size:18px;margin-bottom:8px}
 .modal input{margin-top:8px}
+/* ---------- tablets ---------- */
+@media (min-width:700px){
+  body{font-size:17px}
+  .wrap{max-width:820px;padding:16px 20px 24px}
+  h1{font-size:28px}
+  .act{height:84px;font-size:23px}
+  .fo .btn,.undo .btn{padding:15px 10px;font-size:17px}
+  .chip{padding:11px 0;font-size:17px}
+  .seg button{padding:14px 0;font-size:17px}
+  .icon{width:50px;height:50px}
+  .score .n{font-size:44px}
+  #games-list{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  #games-list .card{margin:0}
+  .tiles{grid-template-columns:repeat(6,1fr)}
+  .report{max-width:760px;margin:0 auto}
+  .rink-season{max-width:620px;margin:0 auto}
+  nav button{font-size:15px}
+}
+/* Landscape tablet: rink on the left, buttons on the right, no scrolling during play */
+@media (min-width:900px) and (orientation:landscape){
+  .wrap{max-width:1280px}
+  .live{display:grid;grid-template-columns:1.45fr 1fr;column-gap:18px;align-items:start;
+    grid-template-areas:"rink score" "rink gk" "rink seg" "rink acts" "rink fo" "rink undo" "more more"}
+  .live .score{grid-area:score;margin-top:0}
+  .live .gkrow{grid-area:gk}
+  .live .seg{grid-area:seg}
+  .live .lv-rink{grid-area:rink}
+  .live .acts{grid-area:acts}
+  .live .fo{grid-area:fo;margin-top:10px}
+  .live .undo{grid-area:undo}
+  .live .more{grid-area:more}
+  .live .rink{max-height:calc(100vh - 230px)}
+  .live .act{height:96px}
+  .chips{max-width:none}
+}
+/* Shorter landscape tablets (e.g. 1024×600): tighten so Undo stays above the menu bar */
+@media (min-width:900px) and (orientation:landscape) and (max-height:720px){
+  .wrap{padding-top:10px}
+  .top{margin-bottom:6px}
+  .icon{width:44px;height:44px}
+  .chip{padding:8px 0}
+  .live .score{padding:6px 12px;margin:8px 0}
+  .live .score .n{font-size:32px}
+  .live .gkrow{margin-bottom:6px}
+  .live .seg{margin-bottom:8px}
+  .live .seg button{padding:10px 0}
+  .live .act{height:72px}
+  .live .fo{margin-top:8px}
+  .live .fo .btn,.live .undo .btn{padding:10px}
+  .live .undo{margin-top:8px}
+  .live .rink{max-height:calc(100vh - 190px)}
+}
 @media print{
   nav,#toast,.noprint{display:none!important}
   html,body{background:#fff}
@@ -568,6 +620,7 @@ function viewGames() {
   let h = `<div class="wrap">${switcher()}<h1>Games</h1>
     <button class="btn primary block" onclick="go('edit', null)">+ New game</button><div style="height:12px"></div>`;
   if (!gs.length) h += `<div class="empty">No games yet.<br>Start a new game, or load this season's games from the <b>Data</b> tab.</div>`;
+  h += '<div id="games-list">';
   for (const g of gs) {
     const t = tally(g), r = result(t);
     h += `<div class="card game" onclick="go('live','${g.id}')">
@@ -576,7 +629,7 @@ function viewGames() {
         <div class="meta">On net ${t.us.sog}${t.hasThem ? '–' + t.them.sog : ''}${t.fw + t.fl ? ' · FO ' + pct(t.foPct) : ''}</div></div>
       <div class="res ${r}">${r ? r + ' ' : ''}${t.us.g}${t.hasThem ? '–' + t.them.g : ''}</div></div>`;
   }
-  return h + '</div>';
+  return h + '</div></div>';
 }
 
 function viewEdit() {
@@ -613,6 +666,7 @@ function viewLive() {
       <button class="icon" onclick="go('report','${g.id}')" aria-label="Game report">📄</button>
       <button class="icon" onclick="go('edit','${g.id}')" aria-label="Edit game">✎</button></div>
     <div class="chips">${periods}</div>
+    <div class="live">
     <div class="score">
       <div><div class="lab">${esc(short(teamName(), 14))}</div><div class="n" style="color:var(--us)">${t.us.g}</div><div class="sub">On net ${t.us.sog}</div></div>
       <div class="mid">${g.date ? esc(g.date) : ''}<br>${t.fw + t.fl ? 'FO ' + t.fw + '–' + t.fl : ''}</div>
@@ -624,8 +678,8 @@ function viewLive() {
       <button class="us${side === 'us' ? ' on' : ''}" onclick="setSide('us')">Our shots</button>
       <button class="them${side === 'them' ? ' on' : ''}" onclick="setSide('them')">Their shots</button>
     </div>
-    ${rinkSVG(t.z[side], { sel: ui.zone, click: true })}
-    <div class="hint">${ui.zone ? `Zone ${ui.zone} selected. Now pick the result.` : 'Tap a zone, then Shot, Attempt or Goal. Zone numbers show shots · attempts · goals.'}</div>
+    <div class="lv-rink">${rinkSVG(t.z[side], { sel: ui.zone, click: true })}
+    <div class="hint">${ui.zone ? `Zone ${ui.zone} selected. Now pick the result.` : 'Tap a zone, then Shot, Attempt or Goal. Zone numbers show shots · attempts · goals.'}</div></div>
     <div class="acts">
       <button class="btn act s" ${ui.zone ? '' : 'disabled'} onclick="rec('s')">Shot</button>
       <button class="btn act a" ${ui.zone ? '' : 'disabled'} onclick="rec('a')">Attempt</button>
@@ -639,6 +693,7 @@ function viewLive() {
       <div class="what">${last ? 'Last: ' + (last.k in KI ? (last.side === 'us' ? 'Us' : 'Them') + ' ' + KNAME[last.k].toLowerCase() + ', zone ' + last.z : KNAME[last.k]) : 'Nothing recorded yet'}</div>
       <button class="btn ghost" ${last ? '' : 'disabled'} onclick="undo()">↶ Undo</button>
     </div>
+    <div class="more">
     <h2>${side === 'us' ? 'Our' : 'Their'} shots by zone</h2>
     <div class="card"><table>
       <tr><th>Zone</th><th>Shots</th><th>Att.</th><th>Goals</th></tr>${zrows}
@@ -649,6 +704,7 @@ function viewLive() {
     ${recent ? `<h2>Recent</h2><div class="log">${recent}</div>` : ''}
     <div style="height:16px"></div>
     <button class="btn block" onclick="go('report','${g.id}')">📄 Game report</button>
+    </div></div>
   </div>`;
 }
 const periodName = p => p === 4 ? 'OT' : 'P' + (p || 1);
@@ -700,7 +756,7 @@ function viewSeason() {
       </table><div class="note" style="margin-top:8px">GP counts every game a goalie started or faced a shot in, so GAA for a goalie who played part of a game is per game, not per 60 minutes.</div></div>`;
     })()}
     <h2>Where our shots come from</h2>
-    ${rinkSVG(Tot.z)}
+    <div class="rink-season">${rinkSVG(Tot.z)}</div>
     <div class="card" style="margin-top:10px"><table>
       <tr><th>Zone</th><th>Shots</th><th>Att.</th><th>Goals</th><th>Shooting %</th></tr>
       ${Tot.z.map((r, i) => `<tr><td>Zone ${i + 1}</td><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${pct(r[0] + r[2] ? r[2] / (r[0] + r[2]) : null)}</td></tr>`).join('')}
