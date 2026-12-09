@@ -32,7 +32,7 @@ You need an internet connection the first time only.
 
 ### Android phone or tablet (recommended)
 
-1. Open **Chrome** and go to the app's address: `https://<your-username>.github.io/shot-tracker/`
+1. Open **Chrome** and go to the app's address: `https://punchy06.github.io/shot-tracker/`
 2. Tap the **⋮** menu (top right).
 3. Tap **Install app** (on some phones it says **Add to Home screen**).
 4. Open **Shot Tracker** from your home screen. It now works offline, like any other app.
