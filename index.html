@@ -180,7 +180,10 @@ const KNAME = { s: 'Shot', a: 'Attempt', g: 'Goal', fw: 'Faceoff won', fl: 'Face
 // ---------- storage ----------
 // db = { seasons: [{ id, name, teams: [{ id, name, goalies: [], games: [] }] }], active: { season, team } }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const newTeam = (name = '', goalies = []) => ({ id: 'tm-' + uid(), name, goalies, games: [] });
+const newTeam = (name = '', goalies = []) => ({ id: 'tm-' + uid(), name, goalies, games: [], deleted: [] });
+// When a game last changed. Used to pick the newer copy when merging two devices.
+const touch = g => { g.updated = Date.now(); };
+const stamp = g => g.updated || Math.max(g.created || 0, ...g.events.map(e => e.t || 0));
 function seasonLabel() { // e.g. 2026–27; the season flips in August
   const d = new Date(), y = d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
   return `${y}–${String(y + 1).slice(2)}`;
@@ -188,7 +191,7 @@ function seasonLabel() { // e.g. 2026–27; the season flips in August
 // Accepts the current format, or the older one-team format ({ games, goalies, team }) and upgrades it.
 function migrate(d) {
   if (d && Array.isArray(d.seasons) && d.seasons.length) {
-    d.seasons.forEach(s => s.teams.forEach(t => { t.goalies = t.goalies || []; t.games = t.games || []; }));
+    d.seasons.forEach(s => s.teams.forEach(t => { t.goalies = t.goalies || []; t.games = t.games || []; t.deleted = t.deleted || []; }));
     if (!d.active) d.active = { season: d.seasons[0].id, team: d.seasons[0].teams[0].id };
     return d;
   }
@@ -390,7 +393,7 @@ async function setGoalie(sel) {
   const g = getGame(ui.gameId);
   let id = sel.value;
   if (id === '__add') { id = await addGoalie(); if (!id) { render(); return; } }
-  g.goalie = id || null; save(); render();
+  g.goalie = id || null; touch(g); save(); render();
   toast(id ? 'In net: ' + goalieName(id) : 'No goalie set');
 }
 
@@ -780,13 +783,26 @@ function viewData() {
       <button class="btn block" onclick="addGoalieFromData()">+ Add goalie</button>
       <div class="note" style="margin-top:8px">A jersey number or first name is enough. Names stay on this phone and in your backups and exports.</div>
     </div>
+    <h2>Share between devices</h2>
+    <div class="card">
+      <div class="row">
+        <button class="btn primary" onclick="sendData('team')">Send this team</button>
+        <button class="btn" onclick="sendData('all')">Send everything</button>
+      </div>
+      <div style="height:8px"></div>
+      <button class="btn block" onclick="document.getElementById('merge').click()">Import &amp; merge…</button>
+      <input type="file" id="merge" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="importMerge(this)">
+      <div class="note" style="margin-top:8px"><b>Send</b> opens your share menu: pick Quick Share, Drive or email to get the file to your other device.
+        On that device, tap <b>Import &amp; merge</b> and choose the file. New games are added, games on both devices keep the newer copy, and nothing else is replaced.
+        Use the same season and team names on both devices so they line up.</div>
+    </div>
     <h2>Export</h2>
     <button class="btn block" onclick="exportSummary()">Season summary (CSV, opens in Excel)</button><div style="height:8px"></div>
     <button class="btn block" onclick="exportLog()">Shot-by-shot log (CSV)</button><div style="height:8px"></div>
     <button class="btn block" onclick="exportBackup()">Full backup (.json)</button>
     <h2>Import</h2>
-    <button class="btn block" onclick="document.getElementById('restore').click()">Restore from backup…</button>
-    <input type="file" id="restore" accept=".json,application/json" style="display:none" onchange="restore(this)">
+    <button class="btn block" onclick="document.getElementById('restore').click()">Restore from backup (replaces everything)…</button>
+    <input type="file" id="restore" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="restore(this)">
     <div style="height:8px"></div>
     <button class="btn block" ${seeded ? 'disabled' : ''} onclick="loadSeason()">${seeded ? 'Spreadsheet games already loaded' : 'Load the 14 games from the 2026–27 spreadsheet'}</button>
     <div class="note" style="margin-top:6px">Adds them to ${esc(teamLabel(T()))}: zone counts and goalie numbers from your Google Sheet, plus faceoffs for the four December games.</div>
@@ -817,7 +833,7 @@ function saveGame() {
   if (g) Object.assign(g, { opponent: opp, date, type, goalie });
   else { g = { id: uid(), opponent: opp, date, type, goalie, created: Date.now(), p: 1, events: [] }; T().games.push(g); }
   if (bgk) g.baseGoalie = bgk.value || null;
-  save(); go('live', g.id);
+  touch(g); save(); go('live', g.id);
 }
 // "+ Add goalie…" inside the game form: add, then select the new goalie without losing what was typed.
 async function formGoalie(sel) {
@@ -831,9 +847,12 @@ async function formGoalie(sel) {
 async function delGame() {
   const g = getGame(ui.gameId);
   if (!g || !await askOk(`Delete the game vs ${g.opponent}?`, "This can't be undone.")) return;
-  T().games = T().games.filter(x => x.id !== g.id); save(); go('games', null); toast('Game deleted');
+  T().games = T().games.filter(x => x.id !== g.id);
+  // Remember the deletion so merging with another device doesn't bring the game back.
+  (T().deleted = T().deleted || []).push({ id: g.id, t: Date.now() });
+  save(); go('games', null); toast('Game deleted');
 }
-function setP(n) { const g = getGame(ui.gameId); g.p = n; save(); render(); }
+function setP(n) { const g = getGame(ui.gameId); g.p = n; touch(g); save(); render(); }
 function setSide(s) { ui.side = s; ui.zone = null; render(); }
 function pickZone(n) { ui.zone = ui.zone === n ? null : n; render(); }
 function rec(k) {
@@ -842,14 +861,99 @@ function rec(k) {
   if (isShot && !ui.zone) { toast('Tap a zone first'); return; }
   const e = { id: uid(), t: Date.now(), p: g.p || 1, k };
   if (isShot) { e.side = ui.side; e.z = ui.zone; if (ui.side === 'them') e.gk = g.goalie || null; }
-  g.events.push(e); save(); buzz();
+  g.events.push(e); touch(g); save(); buzz();
   toast(isShot ? `${ui.side === 'us' ? 'Us' : 'Them'}: ${KNAME[k]}, zone ${ui.zone}` : KNAME[k]);
   ui.zone = null; render();
 }
 function undo() {
   const g = getGame(ui.gameId), e = g.events.pop();
   if (!e) return;
-  save(); buzz(); toast('Undid: ' + KNAME[e.k]); render();
+  touch(g); save(); buzz(); toast('Undid: ' + KNAME[e.k]); render();
+}
+
+// ---------- share between devices ----------
+// Send: hands a data file to Android's share menu (Quick Share, Drive, email…). Falls back to a download.
+async function sendData(scope) {
+  const payload = scope === 'team'
+    ? { seasons: [{ id: S().id, name: S().name, teams: [T()] }], active: { season: S().id, team: T().id } }
+    : db;
+  const text = JSON.stringify({ ...payload, app: 'shot-tracker', exported: new Date().toISOString() });
+  const base = `${scope === 'team' ? fileTag() : 'shot-tracker-all-teams'}-${today()}`;
+  // Some Android share targets only accept certain file types, so try .json first, then .txt.
+  const tries = [new File([text], base + '.json', { type: 'application/json' }), new File([text], base + '.txt', { type: 'text/plain' })];
+  for (const file of tries) {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Shot Tracker data' }); } catch (e) {}
+      return;
+    }
+  }
+  download(base + '.json', text, 'application/json'); toast('File saved to Downloads');
+}
+
+// Merge: adds new seasons, teams, goalies and games from another device; for a game on both, keeps the newer copy.
+const norm = s => String(s || '').trim().toLowerCase();
+function mergeInto(local, inc) {
+  const st = { added: 0, updated: 0, same: 0, removed: 0, teams: 0, seasons: 0 };
+  for (const is of inc.seasons) {
+    let ls = local.seasons.find(s => s.id === is.id) || local.seasons.find(s => norm(s.name) === norm(is.name));
+    if (!ls) { ls = { id: is.id, name: is.name, teams: [] }; local.seasons.push(ls); st.seasons++; }
+    for (const it of is.teams) {
+      let lt = ls.teams.find(t => t.id === it.id)
+        || ls.teams.find(t => norm(t.name) && norm(t.name) === norm(it.name))
+        // One team on each side and one of them never named: treat them as the same team.
+        || (is.teams.length === 1 && ls.teams.length === 1 && (!norm(it.name) || !norm(ls.teams[0].name)) ? ls.teams[0] : null);
+      if (!lt) { lt = newTeam(it.name); lt.id = it.id; ls.teams.push(lt); st.teams++; }
+      if (!lt.name && it.name) lt.name = it.name;
+      lt.deleted = lt.deleted || [];
+      // goalies: match by id, then by name; remember how incoming ids map to ours
+      const gk = {};
+      for (const k of it.goalies || []) {
+        let lk = lt.goalies.find(x => x.id === k.id) || lt.goalies.find(x => norm(x.name) === norm(k.name));
+        if (!lk) { lk = { ...k }; lt.goalies.push(lk); }
+        gk[k.id] = lk.id;
+      }
+      const mapGk = id => (id && gk[id]) || id || null;
+      for (const d of it.deleted || []) if (!lt.deleted.some(x => x.id === d.id)) lt.deleted.push(d);
+      const isDeleted = g => { const d = lt.deleted.find(x => x.id === g.id); return d && d.t >= stamp(g); };
+      for (const src of it.games || []) {
+        const g = JSON.parse(JSON.stringify(src));
+        g.goalie = mapGk(g.goalie); if (g.baseGoalie) g.baseGoalie = mapGk(g.baseGoalie);
+        g.events.forEach(e => { if (e.gk) e.gk = mapGk(e.gk); });
+        if (isDeleted(g)) continue;
+        const i = lt.games.findIndex(x => x.id === g.id);
+        if (i < 0) { lt.games.push(g); st.added++; }
+        else if (stamp(g) > stamp(lt.games[i])) { lt.games[i] = g; st.updated++; }
+        else st.same++;
+      }
+      const before = lt.games.length;
+      lt.games = lt.games.filter(g => !isDeleted(g));
+      st.removed += before - lt.games.length;
+    }
+  }
+  return st;
+}
+function importMerge(input) {
+  const f = input.files[0]; if (!f) return;
+  f.text().then(async txt => {
+    const raw = JSON.parse(txt);
+    if (!raw || !(Array.isArray(raw.games) || Array.isArray(raw.seasons))) throw new Error('bad');
+    const inc = migrate(raw);
+    const copy = JSON.parse(JSON.stringify(db));
+    const st = mergeInto(copy, inc);
+    const parts = [];
+    if (st.seasons) parts.push(`${st.seasons} new season${st.seasons === 1 ? '' : 's'}`);
+    if (st.teams) parts.push(`${st.teams} new team${st.teams === 1 ? '' : 's'}`);
+    parts.push(`${st.added} new game${st.added === 1 ? '' : 's'}`);
+    if (st.updated) parts.push(`${st.updated} game${st.updated === 1 ? '' : 's'} updated to a newer copy`);
+    if (st.removed) parts.push(`${st.removed} game${st.removed === 1 ? '' : 's'} removed (deleted on the other device)`);
+    if (st.same) parts.push(`${st.same} already up to date`);
+    if (!st.seasons && !st.teams && !st.added && !st.updated && !st.removed) { toast('Already up to date. Nothing to merge'); return; }
+    if (!await dialog({ title: 'Merge this file?', text: parts.join(' · ') + '. Nothing else on this device changes.', ok: 'Merge' })) return;
+    copy.active = db.active;
+    db = copy; save(); go('games');
+    toast(`Merged: ${st.added} new, ${st.updated} updated`);
+  }).catch(() => toast("That file isn't Shot Tracker data"));
+  input.value = '';
 }
 
 // ---------- import / export ----------

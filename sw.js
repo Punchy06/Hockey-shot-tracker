@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever you publish a change.
-const VERSION = 'shot-tracker-v8';
+const VERSION = 'shot-tracker-v9';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
