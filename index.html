@@ -622,7 +622,7 @@ function viewGames() {
   const gs = sortedGames();
   let h = `<div class="wrap">${switcher()}<h1>Games</h1>
     <button class="btn primary block" onclick="go('edit', null)">+ New game</button><div style="height:12px"></div>`;
-  if (!gs.length) h += `<div class="empty">No games yet.<br>Start a new game, or load this season's games from the <b>Data</b> tab.</div>`;
+  if (!gs.length) h += `<div class="empty">No games yet.<br>Tap <b>+ New game</b> to start tracking.</div>`;
   h += '<div id="games-list">';
   for (const g of gs) {
     const t = tally(g), r = result(t);
@@ -641,7 +641,7 @@ function viewEdit() {
   return `<div class="wrap">
     <div class="top"><button class="icon" onclick="${g ? `go('live','${g.id}')` : `go('games')`}">←</button>
       <div class="title">${g ? 'Edit game' : 'New game'}</div></div>
-    <label for="f-opp">Opponent</label><input id="f-opp" value="${esc(g ? g.opponent : '')}" placeholder="e.g. Olds" autocomplete="off">
+    <label for="f-opp">Opponent</label><input id="f-opp" value="${esc(g ? g.opponent : '')}" placeholder="e.g. Riverside" autocomplete="off">
     <label for="f-date">Date</label><input id="f-date" type="date" value="${esc(g ? g.date : today())}">
     <label for="f-type">Game type</label><select id="f-type">${opts}</select>
     <label for="f-gk">Starting goalie</label>
@@ -769,7 +769,6 @@ function viewSeason() {
 }
 
 function viewData() {
-  const seeded = T().games.some(g => String(g.id).startsWith('seed-'));
   return `<div class="wrap"><h1>Data</h1>
     <div class="card note">Your games are saved only on this phone, in this app. Back up now and then, and before you clear your browser data.</div>
     ${switcher()}
@@ -803,9 +802,6 @@ function viewData() {
     <h2>Import</h2>
     <button class="btn block" onclick="document.getElementById('restore').click()">Restore from backup (replaces everything)…</button>
     <input type="file" id="restore" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="restore(this)">
-    <div style="height:8px"></div>
-    <button class="btn block" ${seeded ? 'disabled' : ''} onclick="loadSeason()">${seeded ? 'Spreadsheet games already loaded' : 'Load the 14 games from the 2026–27 spreadsheet'}</button>
-    <div class="note" style="margin-top:6px">Adds them to ${esc(teamLabel(T()))}: zone counts and goalie numbers from your Google Sheet, plus faceoffs for the four December games.</div>
     <h2>Danger zone</h2>
     <button class="btn danger block" onclick="wipe()">Delete all games for ${esc(teamLabel(T()))}</button>
     <div style="height:24px"></div>
@@ -1012,34 +1008,6 @@ async function wipe() {
   if (!await askOk(`Delete all games for ${name}?`, 'Other teams and seasons are not affected. Make a backup first if you might want them.')) return;
   if (!await askOk('Are you sure?', 'This cannot be undone.', 'Delete games')) return;
   T().games = []; save(); go('games'); toast('All games deleted for ' + name);
-}
-
-// Season so far, from the Google Sheet (Totals tab + game tabs + Sheet6 faceoffs)
-// [opponent, date, our zones [shots,attempts,goals] x5, against {sa, slot, ga}, faceoffs]
-const SEED = [
-  ['BV Black', '', [[5,3,1],[1,2,0],[1,1,0],[4,4,1],[11,1,2]], [25,12,6]],
-  ['GL Green', '', [[6,3,1],[1,0,0],[1,1,0],[1,3,0],[4,2,6]], [23,11,4]],
-  ['SW Blue', '', [[5,2,1],[0,2,0],[0,0,0],[7,5,0],[10,6,3]], [14,7,0]],
-  ['WHC Gold', '', [[3,4,0],[1,1,0],[0,0,0],[2,4,0],[3,3,3]], [24,11,6]],
-  ['KH White', '', [[3,1,0],[1,3,1],[2,0,0],[4,1,1],[12,1,1]], [26,15,6]],
-  ['SW Gold', '', [[4,4,0],[2,2,0],[1,4,0],[1,5,2],[6,7,3]], [18,5,3]],
-  ['BV Red', '', [[3,3,0],[2,0,0],[0,0,0],[7,6,1],[3,2,0]], [29,11,3]],
-  ['BV Black', '2026-10-30', [[3,0,0],[1,0,0],[2,0,0],[10,0,0],[6,0,2]], [26,11,7]],
-  ['WHC Blue', '', [[2,0,0],[3,0,0],[3,0,0],[1,0,0],[7,0,6]], [38,14,6]],
-  ['GL', '2026-11-30', [[7,2,0],[0,2,0],[0,1,0],[4,3,0],[5,1,3]], [47,21,6]],
-  ['Bashaw', '2026-12-04', [[6,1,0],[1,2,0],[0,3,0],[4,4,0],[11,6,2]], [47,22,11], [19,37]],
-  ['Wembly', '2026-12-05', [[6,3,0],[0,0,1],[1,0,0],[10,4,0],[8,1,4]], [63,33,7], [42,50]],
-  ['Olds', '2026-12-05', [[4,7,3],[4,2,0],[0,1,0],[12,7,0],[12,7,5]], [44,18,3], [37,31]],
-  ['Spruce Grove', '2026-12-06', [[4,6,2],[3,5,0],[2,1,0],[9,5,2],[14,0,3]], [32,20,5], [55,23]],
-];
-function loadSeason() {
-  if (T().games.some(g => String(g.id).startsWith('seed-'))) return;
-  const base = Date.now() - 1e6;
-  SEED.forEach(([opp, date, us, th, fo], i) => T().games.push({
-    id: 'seed-' + (i + 1), opponent: opp, date, type: '', created: base + i, p: 1, events: [],
-    base: { us, them: { sa: th[0], slot: th[1], ga: th[2] }, fo: fo ? { w: fo[0], l: fo[1] } : null },
-  }));
-  save(); go('games'); toast('Loaded 14 games');
 }
 
 render();
