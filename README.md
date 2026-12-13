@@ -254,7 +254,8 @@ The app is a plain web app (a Progressive Web App) hosted free on **GitHub Pages
 | `index.html` | The whole app: layout, styles and code. |
 | `sw.js` | Offline support (service worker). |
 | `manifest.webmanifest` | App name, icon and install settings. |
-| `icons/` | App icons (192 px and 512 px). |
+| `manifest-test.webmanifest` | The same, for the TEST version. |
+| `icons/` | App icons: `icon-*` for the real app and orange `test-*` for the TEST version. |
 | `README.md` | This guide. |
 
 ### First-time hosting setup
@@ -264,8 +265,25 @@ The app is a plain web app (a Progressive Web App) hosted free on **GitHub Pages
 3. Go to **Settings → Pages**, set **Source** to **Deploy from a branch**, **Branch** to **main** and the folder to **/ (root)**, then click **Save**.
 4. After a minute or two the site is live at `https://<your-username>.github.io/shot-tracker/`.
 
+### The TEST version
+
+Changes are tried in a separate **TEST version** first, so the app used at games is never affected by unfinished work.
+
+- The TEST version is a second repository named **`shot-tracker-test`**, with its own site at `https://<your-username>.github.io/shot-tracker-test/`.
+- It uses **exactly the same files**. The app sees `test` in its address and switches itself to TEST mode:
+  - an orange **TEST VERSION** banner and an orange icon named **Shots TEST**,
+  - **its own games, teams and goalies**, completely separate from the real app on the same phone,
+  - its own offline files, so it never interferes with the real app working without a signal,
+  - "TEST VERSION" on game reports and `TEST-` at the start of exported file names,
+  - a warning before importing a file from the other version.
+- Both versions can be installed on the same phone side by side.
+
+**One-time setup:** create a public repository named `shot-tracker-test`, upload the same files, and turn on GitHub Pages as in [First-time hosting setup](#first-time-hosting-setup). Open its address in Chrome and **Install app**.
+
 ### Publishing an update
 
-1. In `sw.js`, raise the version number in `const VERSION = 'shot-tracker-vN';`. This tells installed apps to fetch the new files.
-2. In the repository, click **Add file → Upload files**, drag in the changed files, and click **Commit changes**.
-3. Check the **Actions** tab. When the newest run shows a green ✓, the update is live.
+1. In `sw.js`, raise the version number in `const VERSION = 'vN';`. This tells installed apps to fetch the new files.
+2. **Test first:** upload the changed files to **`shot-tracker-test`** (**Add file → Upload files**, then **Commit changes**). Wait for the green ✓ on the **Actions** tab, open **Shots TEST**, and try the change out.
+3. **Release:** when you're happy with it, upload **the same files** to **`shot-tracker`**. Real users get the update the next time they open the app with a signal.
+
+> If a test goes wrong, the real app is untouched: fix the files and upload them to `shot-tracker-test` again.
