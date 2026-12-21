@@ -3,9 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14171c">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
+<script>
+// Which copy of the app is this? The TEST site lives at an address containing "test"
+// (for example /shot-tracker-test/); a computer running it locally also counts as test.
+// Everything else is the real (production) app. The same files work in both places.
+function stEnv(path, host) {
+  return /test/i.test(path) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host) ? 'test' : 'prod';
+}
+window.ST_ENV = stEnv(location.pathname, location.hostname);
+(function () {
+  var test = window.ST_ENV === 'test', h = document.head;
+  function add(tag, attrs) { var el = document.createElement(tag); for (var k in attrs) el.setAttribute(k, attrs[k]); h.appendChild(el); }
+  add('meta', { name: 'theme-color', content: test ? '#c2410c' : '#14171c' });
+  add('link', { rel: 'manifest', href: test ? 'manifest-test.webmanifest' : 'manifest.webmanifest' });
+  add('link', { rel: 'icon', href: test ? 'icons/test-192.png' : 'icons/icon-192.png' });
+  document.title = test ? 'Shot Tracker TEST' : 'Shot Tracker';
+})();
+</script>
 <title>Shot Tracker</title>
 <style>
 :root{--bg:#14171c;--card:#1e232b;--card2:#262c36;--line:#2f3743;--text:#eef1f5;--mute:#98a2b0;--us:#f5c518;--them:#ef5b5b;--ok:#34c77b;--blue:#2f6fde}
@@ -21,6 +35,7 @@ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 .btn:disabled{opacity:.35}
 .btn.primary{background:var(--us);color:#1a1400}
 .btn.danger{background:transparent;color:var(--them);border:1px solid var(--them)}
+.btn.small{padding:10px 12px;font-size:14px;font-weight:600}
 .btn.ghost{background:transparent;border:1px solid var(--line);font-weight:600}
 .block{display:block;width:100%}
 .row{display:flex;gap:8px}
@@ -82,7 +97,9 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0f1216;borde
 nav button{flex:1;background:none;border:0;color:var(--mute);font:inherit;font-size:13px;font-weight:700;padding:10px 0 12px;cursor:pointer}
 nav button b{display:block;font-size:20px;line-height:1.2}
 nav button.on{color:var(--us)}
-#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);font-weight:700;padding:10px 16px;border-radius:999px;opacity:0;transition:.18s;pointer-events:none;z-index:9;white-space:nowrap}
+#envbar{position:sticky;top:0;z-index:15;background:#c2410c;color:#fff;font-weight:800;font-size:13px;letter-spacing:.05em;text-align:center;padding:6px 10px}
+#envbar[hidden]{display:none}
+#toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);font-weight:700;padding:10px 16px;border-radius:999px;opacity:0;transition:.18s;pointer-events:none;z-index:9;width:max-content;max-width:92vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .note{font-size:13px;color:var(--mute);line-height:1.5}
 .gkrow{display:flex;align-items:center;gap:10px;margin-bottom:10px}
@@ -153,7 +170,7 @@ nav button.on{color:var(--us)}
   .live .rink{max-height:calc(100vh - 190px)}
 }
 @media print{
-  nav,#toast,.noprint{display:none!important}
+  nav,#toast,#envbar,.noprint{display:none!important}
   html,body{background:#fff}
   body{padding:0}
   .wrap{max-width:none;padding:0}
@@ -162,6 +179,8 @@ nav button.on{color:var(--us)}
 </style>
 </head>
 <body>
+<div id="envbar" hidden>TEST VERSION · separate data from the real app</div>
+<script>if (window.ST_ENV === 'test') document.getElementById('envbar').hidden = false;</script>
 <div id="app"></div>
 <nav id="nav">
   <button data-v="games" onclick="go('games')"><b>🏒</b>Games</button>
@@ -172,7 +191,10 @@ nav button.on{color:var(--us)}
 
 <script>
 'use strict';
-const KEY = 'shotTracker.v1';
+// The test copy saves under its own name, so it can never read or overwrite the real app's games
+// (both sites share the same web address, github.io, and so the same browser storage).
+const IS_TEST = window.ST_ENV === 'test';
+const KEY = IS_TEST ? 'shotTracker.test.v1' : 'shotTracker.v1';
 const TYPES = ['League', 'Tournament', 'Exhibition', 'Playoff'];
 const KI = { s: 0, a: 1, g: 2 };
 const KNAME = { s: 'Shot', a: 'Attempt', g: 'Goal', fw: 'Faceoff won', fl: 'Faceoff lost' };
@@ -573,7 +595,7 @@ function reportSVG(g) {
     }
   }
   y += 70;
-  s += txt(W / 2, y, 'Shot Tracker', 22, { a: 'middle', c: '#9aa2ad' });
+  s += txt(W / 2, y, IS_TEST ? 'Shot Tracker · TEST VERSION' : 'Shot Tracker', 22, { a: 'middle', c: IS_TEST ? '#c2410c' : '#9aa2ad', w: IS_TEST ? 800 : 400 });
   const H = y + 36;
   return { w: W, h: H, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family='${FONT}'>
     <rect width="${W}" height="${H}" fill="#ffffff"/>${s}</svg>` };
@@ -788,7 +810,11 @@ function viewData() {
         <button class="btn primary" onclick="sendData('team')">Send this team</button>
         <button class="btn" onclick="sendData('all')">Send everything</button>
       </div>
-      <div style="height:8px"></div>
+      <div class="row" style="margin-top:0">
+        <button class="btn small" onclick="sendData('team', true)">Save team file</button>
+        <button class="btn small" onclick="sendData('all', true)">Save everything file</button>
+      </div>
+      <div class="note" style="margin:0 0 8px">The Save buttons put the file in <b>Downloads</b> without opening the share menu. Send it from there with your Files app.</div>
       <button class="btn block" onclick="document.getElementById('merge').click()">Import &amp; merge…</button>
       <input type="file" id="merge" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="importMerge(this)">
       <div class="note" style="margin-top:8px"><b>Send</b> opens your share menu: pick Quick Share, Drive or email to get the file to your other device.
@@ -869,21 +895,31 @@ function undo() {
 
 // ---------- share between devices ----------
 // Send: hands a data file to Android's share menu (Quick Share, Drive, email…). Falls back to a download.
-async function sendData(scope) {
+async function sendData(scope, saveOnly = false) {
   const payload = scope === 'team'
     ? { seasons: [{ id: S().id, name: S().name, teams: [T()] }], active: { season: S().id, team: T().id } }
     : db;
-  const text = JSON.stringify({ ...payload, app: 'shot-tracker', exported: new Date().toISOString() });
-  const base = `${scope === 'team' ? fileTag() : 'shot-tracker-all-teams'}-${today()}`;
-  // Some Android share targets only accept certain file types, so try .json first, then .txt.
-  const tries = [new File([text], base + '.json', { type: 'application/json' }), new File([text], base + '.txt', { type: 'text/plain' })];
-  for (const file of tries) {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Shot Tracker data' }); } catch (e) {}
-      return;
+  const text = JSON.stringify({ ...payload, app: 'shot-tracker', env: window.ST_ENV, exported: new Date().toISOString() });
+  const base = `${IS_TEST ? 'TEST-' : ''}${scope === 'team' ? fileTag() : 'shot-tracker-all-teams'}-${today()}`;
+  // Android's share menu accepts only some file types: try .txt (widely accepted) first, then .json.
+  // If sharing isn't offered or fails, save the file to Downloads instead, and always say what happened.
+  let failed = null;
+  if (!saveOnly && navigator.share && navigator.canShare) {
+    const tries = [new File([text], base + '.txt', { type: 'text/plain' }), new File([text], base + '.json', { type: 'application/json' })];
+    for (const file of tries) {
+      let ok = false;
+      try { ok = navigator.canShare({ files: [file] }); } catch (e) {}
+      if (!ok) continue;
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) {
+        if (e.name === 'AbortError') { toast('Share cancelled'); return; }
+        failed = e; break;   // the tap is used up after one failed try, so go straight to saving
+      }
     }
   }
-  download(base + '.json', text, 'application/json'); toast('File saved to Downloads');
+  download(base + '.txt', text, 'text/plain');
+  toast(failed ? `Share menu didn't open (${failed.name}). File saved to Downloads.`
+    : saveOnly ? 'File saved to Downloads' : 'Sharing files isn\'t available here. File saved to Downloads.');
 }
 
 // Merge: adds new seasons, teams, goalies and games from another device; for a game on both, keeps the newer copy.
@@ -933,6 +969,7 @@ function importMerge(input) {
   f.text().then(async txt => {
     const raw = JSON.parse(txt);
     if (!raw || !(Array.isArray(raw.games) || Array.isArray(raw.seasons))) throw new Error('bad');
+    if (!await envCheck(raw)) return;
     const inc = migrate(raw);
     const copy = JSON.parse(JSON.stringify(db));
     const st = mergeInto(copy, inc);
@@ -990,12 +1027,22 @@ function exportLog() {
         e.side === 'them' && e.gk ? goalieName(e.gk) : '']);
   download(`${fileTag()}-log-${today()}.csv`, csv(rows), 'text/csv');
 }
-function exportBackup() { download(`shot-tracker-backup-${today()}.json`, JSON.stringify(db, null, 1), 'application/json'); }
+function exportBackup() {
+  download(`${IS_TEST ? 'TEST-' : ''}shot-tracker-backup-${today()}.json`, JSON.stringify({ ...db, env: window.ST_ENV }, null, 1), 'application/json');
+}
+// A file from the TEST app going into the real app (or the other way round) is allowed, but only after a clear warning.
+async function envCheck(raw) {
+  if (!raw.env || raw.env === window.ST_ENV) return true;
+  const from = raw.env === 'test' ? 'the TEST version' : 'the real app';
+  const into = IS_TEST ? 'the TEST version' : 'the real app';
+  return dialog({ title: `This file came from ${from}`, text: `You're about to bring it into ${into}. Continue only if that's what you meant.`, ok: 'Continue', danger: true });
+}
 function restore(input) {
   const f = input.files[0]; if (!f) return;
   f.text().then(async txt => {
     const raw = JSON.parse(txt);
     if (!raw || !(Array.isArray(raw.games) || Array.isArray(raw.seasons))) throw new Error('bad');
+    if (!await envCheck(raw)) return;
     const d = migrate(raw);
     const teams = d.seasons.reduce((n, s) => n + s.teams.length, 0), games = d.seasons.reduce((n, s) => n + s.teams.reduce((m, t) => m + t.games.length, 0), 0);
     if (!await askOk('Restore this backup?', `Everything on this phone will be replaced with the backup: ${d.seasons.length} season${d.seasons.length === 1 ? '' : 's'}, ${teams} team${teams === 1 ? '' : 's'}, ${games} game${games === 1 ? '' : 's'}.`, 'Restore')) return;
